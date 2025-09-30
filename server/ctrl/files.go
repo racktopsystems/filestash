@@ -160,12 +160,7 @@ func FileLs(ctx *App, res http.ResponseWriter, req *http.Request) {
 
 				return modTime
 			}(entries[i].ModTime()),
-			Type: func(mode os.FileMode) string {
-				if mode.IsRegular() {
-					return "file"
-				}
-				return "directory"
-			}(entries[i].Mode()),
+			Type: getFileType(entries[i]),
 		}
 		if f, ok := entries[i].Sys().(File); ok && f.Offline == true {
 			files[i].Offline = true
@@ -1018,4 +1013,71 @@ func PathBuilder(ctx *App, path string) (string, error) {
 		return "", ErrFilesystemError
 	}
 	return basePath, nil
+}
+
+type FileAttributes struct {
+	FileInfo
+	// Attributes map[string]interface{} `json:"attributes"`
+}
+
+func GetFileAttributes(ctx *App, res http.ResponseWriter, req *http.Request) {
+	if model.CanRead(ctx) == false {
+		if model.CanUpload(ctx) == false {
+			Log.Debug("info::permission 'permission denied'")
+			SendErrorResult(res, ErrPermissionDenied)
+			return
+		}
+		SendSuccessResults(res, FileAttributes{})
+		return
+	}
+	path, err := PathBuilder(ctx, req.URL.Query().Get("path"))
+	if err != nil {
+		Log.Debug("info::path '%s'", err.Error())
+		SendErrorResult(res, err)
+		return
+	}
+
+	ret := FileAttributes{}
+
+	entries, err := ctx.Backend.Ls(path)
+	if err != nil {
+		Log.Debug("info::backend '%s'", err.Error())
+		SendErrorResult(res, err)
+		return
+	}
+
+	if len(entries) == 0 {
+		err = NewError("object not found", 400)
+		Log.Debug("info::backend '%s'", err.Error())
+		SendErrorResult(res, err)
+		return
+	}
+
+	if len(entries) > 1 {
+		err = NewError("multiple entries found", 400)
+		Log.Debug("info::backend '%s' entries: '%+v'", err.Error(), entries)
+		SendErrorResult(res, err)
+		return
+	}
+
+	ret.Name = entries[0].Name()
+	ret.Size = entries[0].Size()
+	ret.Time = getFileModTime(entries[0])
+	ret.Type = getFileType(entries[0])
+
+	SendSuccessResults(res, ret)
+}
+
+func getFileType(f os.FileInfo) string {
+	if f.Mode().IsRegular() {
+		return "file"
+	}
+	return "directory"
+}
+
+func getFileModTime(f os.FileInfo) int64 {
+	if !f.ModTime().IsZero() {
+		return f.ModTime().UnixNano() / int64(time.Millisecond)
+	}
+	return 0
 }
