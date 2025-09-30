@@ -20,6 +20,8 @@ package-lock.json
 cover.*
 www
 .gitignore
+*.br
+*.gz
 
 
 # frontend
@@ -28,5 +30,6 @@ public/**/__snapshots__
 public/jest.setup.js
 public/package.json
 public/README.org
+
 
 filestash-enterprise

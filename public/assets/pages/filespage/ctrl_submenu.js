@@ -16,6 +16,7 @@ import componentShare from "./modal_share.js";
 import componentTag from "./modal_tag.js";
 import componentRename from "./modal_rename.js";
 import componentDelete from "./modal_delete.js";
+import componentInfo from "./modal_info.js";
 
 import { getSelection$, clearSelection, lengthSelection, expandSelection } from "./state_selection.js";
 import { getAction$, setAction } from "./state_newthing.js";
@@ -24,7 +25,7 @@ import { clearCache } from "./cache.js";
 import { getPermission, calculatePermission } from "./model_acl.js";
 import { currentPath, extractPath } from "./helper.js";
 
-import { rm as rm$, mv as mv$ } from "./model_files.js";
+import { rm as rm$, mv as mv$, info } from "./model_files.js";
 import { rm as rmVL, mv as mvVL, withVirtualLayer } from "./model_virtual_layer.js";
 
 const modalOpt = {
@@ -122,6 +123,9 @@ function componentLeft(render, { $scroll, getSelectionLength$ }) {
             <button data-action="tag" title="${t("Tag")}" class="${getConfig("enable_tags", false) ? "" : "hidden"}">
                 ${t("Tag")}
             </button>
+            <button data-action="info" title="${t("Info")}">
+                ${t("Info")}
+            </button>
         `))),
         rxjs.tap(($buttons) => animate($buttons, { time: 100, keyframes: slideYIn(5) })),
         rxjs.switchMap(($page) => rxjs.merge(
@@ -167,6 +171,15 @@ function componentLeft(render, { $scroll, getSelectionLength$ }) {
                     clearSelection();
                     clearCache(path);
                     return rm(selection);
+                }));
+            })),
+            onClick(qs($page, `[data-action="info"]`)).pipe(rxjs.mergeMap(() => {
+                const path = expandSelection()[0].path;
+                return info(path).pipe(rxjs.mergeMap(() => {
+                    return rxjs.from(componentInfo(
+                        createModal(modalOpt),
+                        basename(path.replace(new RegExp("/$"), "")),
+                    ));
                 }));
             })),
         )),

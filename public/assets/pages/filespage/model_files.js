@@ -77,6 +77,23 @@ export const mv = (from, to) => ajax({
     handleError,
 );
 
+export const info = (path) => {
+    // const infoFromCache = (path) => rxjs.from(fscache().get(path));
+    return ajax({
+        url: withURLParams(`api/files/info?path=${encodeURIComponent(path)}`),
+        method: "GET",
+        responseType: "json",
+    }).pipe(
+        handleError,
+        rxjs.map(({ responseJSON }) => responseJSON),
+        rxjs.tap((data) => {
+            console.log("INFO", path, data);
+            // fscache().store(path, { files, permissions });
+            // hooks.ls.emit({ path, files, permissions });
+        }),
+    );
+};
+
 export const save = () => rxjs.of(null).pipe(rxjs.delay(1000));
 
 export const ls = (path) => {
