@@ -10,6 +10,7 @@ import (
 	_ "github.com/mickael-kerjean/filestash/server/plugin/plg_authenticate_saml"
 	_ "github.com/mickael-kerjean/filestash/server/plugin/plg_backend_artifactory"
 	_ "github.com/mickael-kerjean/filestash/server/plugin/plg_backend_backblaze"
+	_ "github.com/mickael-kerjean/filestash/server/plugin/plg_backend_brickstor"
 	_ "github.com/mickael-kerjean/filestash/server/plugin/plg_backend_dav"
 	_ "github.com/mickael-kerjean/filestash/server/plugin/plg_backend_dropbox"
 	_ "github.com/mickael-kerjean/filestash/server/plugin/plg_backend_ftp"
