@@ -1,8 +1,7 @@
-version: '2'
 services:
   app:
     container_name: filestash
-    image: machines/filestash:latest
+    image: filestash:local
     restart: always
     environment:
     - APPLICATION_URL=
