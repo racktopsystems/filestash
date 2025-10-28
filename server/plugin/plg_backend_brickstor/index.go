@@ -2,7 +2,10 @@ package plg_backend_brickstor
 
 import (
 	"context"
+	"crypto/sha256"
 	"crypto/tls"
+	"crypto/x509"
+	"encoding/hex"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -83,16 +86,11 @@ func (bsr BsrBackend) Init(params map[string]string, app *common.App) (common.IB
 		threadSize = 2
 	}
 
-	common.Log.Debug("plg_backend_brickstor::Init timeout=%s threads=%d", timeout, threadSize)
-	common.Log.Debug("plg_backend_brickstor::Init user=%s password=%s", user, password)
-	common.Log.Debug("plg_backend_brickstor::Init endpoint=%s accessKey=%s secretKey=%s", endpoint, cred.AccessKeyID, cred.SecretAccessKey)
-
 	creds := []credentials.Provider{
 		cred,
 		&credentials.EnvProvider{},
 		defaults.RemoteCredProvider(*defaults.Config(), defaults.Handlers()),
 	}
-
 	config := &aws.Config{
 		Credentials:                   credentials.NewChainCredentials(creds),
 		CredentialsChainVerboseErrors: aws.Bool(true),
@@ -104,23 +102,38 @@ func (bsr BsrBackend) Init(params map[string]string, app *common.App) (common.IB
 	if endpoint != "" {
 		config.Endpoint = aws.String(endpoint)
 	}
-
+	t := &tls.Config{}
 	if tlsCertThumb == "" {
-		t := &http.Transport{
-			TLSClientConfig: &tls.Config{
-				InsecureSkipVerify: true,
-			},
-		}
-		config.HTTPClient = &http.Client{Transport: t}
+		t.InsecureSkipVerify = true
 		common.Log.Warning("plg_backend_brickstor::Init TLS certificate verification is disabled")
 	} else {
-		// TODO: implement TLS certificate thumbprint verification
+		t.InsecureSkipVerify = true // required to use VerifyPeerCertificate
+		t.VerifyPeerCertificate = func(rawCerts [][]byte, verifiedChains [][]*x509.Certificate) error {
+			cert, err := x509.ParseCertificate(rawCerts[0])
+			if err != nil {
+				return err
+			}
+			sha256sum := sha256.Sum256(cert.Raw)
+			sha256Thumb := hex.EncodeToString(sha256sum[:])
+			if strings.EqualFold(sha256Thumb, tlsCertThumb) {
+				return nil
+			}
+			return fmt.Errorf("certificate is not trusted; sha256 thumbprint=%s", sha256Thumb)
+		}
+	}
+	config.HTTPClient = &http.Client{Transport: &http.Transport{
+		TLSClientConfig: t,
+	}}
+	// TODO: session can be cached to be reused
+	awsSession, err := session.NewSession(config)
+	if err != nil {
+		return nil, err
 	}
 
 	backend := &BsrBackend{
 		config:     config,
 		params:     params,
-		client:     s3.New(session.New(config)),
+		client:     s3.New(awsSession),
 		Context:    app.Context,
 		threadSize: threadSize,
 		timeout:    timeout,
