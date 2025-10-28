@@ -1021,6 +1021,10 @@ type FileAttributes struct {
 }
 
 func GetFileAttributes(ctx *App, res http.ResponseWriter, req *http.Request) {
+	filePath := req.URL.Query().Get("path")
+
+	Log.Debug("info::get_file_attributes", filePath)
+
 	if model.CanRead(ctx) == false {
 		if model.CanUpload(ctx) == false {
 			Log.Debug("info::permission 'permission denied'")
