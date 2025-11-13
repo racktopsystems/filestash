@@ -2,12 +2,15 @@ package plg_backend_tmp
 
 import (
 	"encoding/base64"
-	. "github.com/mickael-kerjean/filestash/server/common"
 	"io"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	. "github.com/mickael-kerjean/filestash/server/common"
+
+	. "github.com/mickael-kerjean/filestash/server/common"
 )
 
 const (
@@ -167,4 +170,8 @@ func (this TmpStorage) fullpath(path string) (string, error) {
 		return "", ErrPermissionDenied
 	}
 	return path, nil
+}
+
+func (this TmpStorage) Meta(path string) Metadata {
+	return Metadata{}
 }

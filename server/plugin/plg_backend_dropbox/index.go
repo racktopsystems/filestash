@@ -2,7 +2,6 @@ package plg_backend_dropbox
 
 import (
 	"encoding/json"
-	. "github.com/mickael-kerjean/filestash/server/common"
 	"io"
 	"net/http"
 	"os"
@@ -10,6 +9,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	. "github.com/mickael-kerjean/filestash/server/common"
 )
 
 func init() {
@@ -224,4 +225,8 @@ func (d Dropbox) toReader(a interface{}) io.Reader {
 
 func (d Dropbox) path(path string) string {
 	return regexp.MustCompile(`\/$`).ReplaceAllString(path, "")
+}
+
+func (d Dropbox) Meta(path string) Metadata {
+	return Metadata{}
 }

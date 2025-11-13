@@ -224,3 +224,7 @@ func (f Ftp) Save(path string, file io.Reader) error {
 func (f Ftp) Close() error {
 	return f.client.Close()
 }
+
+func (f Ftp) Meta(path string) Metadata {
+	return Metadata{}
+}

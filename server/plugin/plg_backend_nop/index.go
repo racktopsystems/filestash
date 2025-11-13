@@ -1,11 +1,12 @@
 package plg_backend_nop
 
 import (
-	. "github.com/mickael-kerjean/filestash/server/common"
 	"io"
 	"os"
 	"strconv"
 	"strings"
+
+	. "github.com/mickael-kerjean/filestash/server/common"
 )
 
 func init() {
@@ -117,4 +118,8 @@ func (this BlackHole) Save(path string, content io.Reader) error {
 
 func (this BlackHole) Touch(path string) error {
 	return nil
+}
+
+func (this BlackHole) Meta(path string) Metadata {
+	return Metadata{}
 }

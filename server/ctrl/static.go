@@ -385,6 +385,8 @@ var preload = [][]string{
 		"/assets/" + BUILD_REF + "/pages/filespage/modal_tag.css",
 		"/assets/" + BUILD_REF + "/pages/filespage/modal_share.js",
 		"/assets/" + BUILD_REF + "/pages/filespage/modal_share.css",
+		"/assets/" + BUILD_REF + "/pages/filespage/modal_info.js",
+		"/assets/" + BUILD_REF + "/pages/filespage/modal_info.css",
 		"/assets/" + BUILD_REF + "/pages/filespage/modal_rename.js",
 		"/assets/" + BUILD_REF + "/pages/filespage/modal_delete.js",
 		"/assets/" + BUILD_REF + "/pages/filespage/modal_info.js",

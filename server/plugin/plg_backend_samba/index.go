@@ -285,3 +285,7 @@ func fromSambaErr(err error) error {
 		return err
 	}
 }
+
+func (smb Samba) Meta(path string) Metadata {
+	return Metadata{}
+}

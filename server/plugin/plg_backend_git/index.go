@@ -2,6 +2,12 @@ package plg_backend_git
 
 import (
 	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
 	. "github.com/mickael-kerjean/filestash/server/common"
 	"golang.org/x/crypto/ssh"
 	"gopkg.in/src-d/go-git.v4"
@@ -10,11 +16,6 @@ import (
 	"gopkg.in/src-d/go-git.v4/plumbing/transport"
 	"gopkg.in/src-d/go-git.v4/plumbing/transport/http"
 	sshgit "gopkg.in/src-d/go-git.v4/plumbing/transport/ssh"
-	"io"
-	"os"
-	"path/filepath"
-	"strings"
-	"time"
 )
 
 var git_cache AppCache
@@ -422,4 +423,8 @@ func (g *GitLib) message(action string, path string) string {
 	message = strings.Replace(message, "{filename}", filepath.Base(path), -1)
 	message = strings.Replace(message, "{path}", strings.Replace(path, g.params.basePath, "", -1), -1)
 	return message
+}
+
+func (g Git) Meta(path string) Metadata {
+	return Metadata{}
 }

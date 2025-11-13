@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -21,11 +22,12 @@ import (
 )
 
 type FileInfo struct {
-	Name    string `json:"name"`
-	Type    string `json:"type"`
-	Size    int64  `json:"size"`
-	Time    int64  `json:"time"`
-	Offline bool   `json:"offline,omitempty"`
+	Name       string         `json:"name"`
+	Type       string         `json:"type"`
+	Size       int64          `json:"size"`
+	Time       int64          `json:"time"`
+	Offline    bool           `json:"offline,omitempty"`
+	Attributes map[string]any `json:"attributes,omitempty"`
 }
 
 var (
@@ -162,8 +164,9 @@ func FileLs(ctx *App, res http.ResponseWriter, req *http.Request) {
 			}(entries[i].ModTime()),
 			Type: getFileType(entries[i]),
 		}
-		if f, ok := entries[i].Sys().(File); ok && f.Offline == true {
-			files[i].Offline = true
+		if f, ok := entries[i].Sys().(File); ok {
+			files[i].Offline = f.Offline
+			files[i].Attributes = f.Attributes
 		}
 	}
 
@@ -1015,61 +1018,85 @@ func PathBuilder(ctx *App, path string) (string, error) {
 	return basePath, nil
 }
 
-type FileAttributes struct {
-	FileInfo
-	// Attributes map[string]interface{} `json:"attributes"`
+type ObjectAttribute struct {
+	Name        Attribute `json:"name"`
+	Description string    `json:"description"`
+	Value       any       `json:"value"`
 }
 
-func GetFileAttributes(ctx *App, res http.ResponseWriter, req *http.Request) {
+type ObjectAttributes []ObjectAttribute
+
+func (a ObjectAttributes) Len() int {
+	return len(a)
+}
+
+func (a ObjectAttributes) Swap(i, j int) {
+	a[i], a[j] = a[j], a[i]
+}
+
+func (a ObjectAttributes) Less(i, j int) bool {
+	return a[i].Name.OrderId() < a[j].Name.OrderId()
+}
+
+type ObjectInfoResponse struct {
+	Attributes ObjectAttributes `json:"attributes"`
+	Markings   []string         `json:"markings"`
+}
+
+func GetObjectAttributes(ctx *App, res http.ResponseWriter, req *http.Request) {
 	filePath := req.URL.Query().Get("path")
 
-	Log.Debug("info::get_file_attributes", filePath)
+	Log.Debug("info::get_file_attributes path=%q", filePath)
 
-	if model.CanRead(ctx) == false {
-		if model.CanUpload(ctx) == false {
-			Log.Debug("info::permission 'permission denied'")
-			SendErrorResult(res, ErrPermissionDenied)
-			return
-		}
-		SendSuccessResults(res, FileAttributes{})
+	if !model.CanRead(ctx) {
+		Log.Debug("info::permission 'permission denied'")
+		SendErrorResult(res, ErrPermissionDenied)
 		return
 	}
-	path, err := PathBuilder(ctx, req.URL.Query().Get("path"))
+	path, err := PathBuilder(ctx, filePath)
 	if err != nil {
 		Log.Debug("info::path '%s'", err.Error())
 		SendErrorResult(res, err)
 		return
 	}
 
-	ret := FileAttributes{}
+	meta := ctx.Backend.Meta(path)
 
-	entries, err := ctx.Backend.Ls(path)
-	if err != nil {
-		Log.Debug("info::backend '%s'", err.Error())
-		SendErrorResult(res, err)
-		return
+	attr := make(ObjectAttributes, 0, len(meta.Attributes))
+	if meta.Attributes != nil {
+		// PathBuilder strips trailing slash for directories
+		// so the underlying backend may not be able to
+		// differentiate between file and directory ex: s3 object.
+		// If the backend has not provided object type, we can try
+		// to guess it here.
+		if _, ok := meta.Attributes[AttrKind]; !ok {
+			objType := "file"
+			if strings.HasSuffix(filePath, "/") {
+				objType = "directory"
+			}
+			attr = append(attr, ObjectAttribute{
+				Name:        AttrKind,
+				Description: AttrKind.Description(),
+				Value:       objType,
+			})
+		}
+		for k, v := range meta.Attributes {
+			attr = append(attr, ObjectAttribute{
+				Name:        k,
+				Description: k.Description(),
+				Value:       v,
+			})
+		}
+		sort.Sort(attr)
 	}
 
-	if len(entries) == 0 {
-		err = NewError("object not found", 400)
-		Log.Debug("info::backend '%s'", err.Error())
-		SendErrorResult(res, err)
-		return
-	}
+	// TODO: get markings from backend
+	markings := make([]string, 0)
 
-	if len(entries) > 1 {
-		err = NewError("multiple entries found", 400)
-		Log.Debug("info::backend '%s' entries: '%+v'", err.Error(), entries)
-		SendErrorResult(res, err)
-		return
-	}
-
-	ret.Name = entries[0].Name()
-	ret.Size = entries[0].Size()
-	ret.Time = getFileModTime(entries[0])
-	ret.Type = getFileType(entries[0])
-
-	SendSuccessResults(res, ret)
+	SendSuccessResults(res, ObjectInfoResponse{
+		Attributes: attr,
+		Markings:   markings,
+	})
 }
 
 func getFileType(f os.FileInfo) string {
@@ -1077,11 +1104,4 @@ func getFileType(f os.FileInfo) string {
 		return "file"
 	}
 	return "directory"
-}
-
-func getFileModTime(f os.FileInfo) int64 {
-	if !f.ModTime().IsZero() {
-		return f.ModTime().UnixNano() / int64(time.Millisecond)
-	}
-	return 0
 }

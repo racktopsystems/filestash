@@ -431,3 +431,7 @@ func (b Sftp) err(e error) error {
 		return NewError("Oops! Something went wrong", 500)
 	}
 }
+
+func (b Sftp) Meta(path string) Metadata {
+	return Metadata{}
+}

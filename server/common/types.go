@@ -17,6 +17,7 @@ type IBackend interface {
 	Mv(from string, to string) error
 	Save(path string, file io.Reader) error
 	Touch(path string) error
+	Meta(path string) Metadata
 	LoginForm() Form
 }
 
@@ -103,12 +104,13 @@ type WorkflowSpecs struct {
 }
 
 type File struct {
-	FName   string `json:"name"`
-	FType   string `json:"type"`
-	FTime   int64  `json:"time"`
-	FSize   int64  `json:"size"`
-	FPath   string `json:"path,omitempty"`
-	Offline bool   `json:"offline,omitempty"`
+	FName      string         `json:"name"`
+	FType      string         `json:"type"`
+	FTime      int64          `json:"time"`
+	FSize      int64          `json:"size"`
+	FPath      string         `json:"path,omitempty"`
+	Offline    bool           `json:"offline,omitempty"`
+	Attributes map[string]any `json:"attributes,omitempty"`
 }
 
 func (f File) Name() string {
@@ -131,10 +133,7 @@ func (f File) ModTime() time.Time {
 	return time.Unix(f.FTime, 0)
 }
 func (f File) IsDir() bool {
-	if f.FType != "directory" {
-		return false
-	}
-	return true
+	return f.FType == "directory"
 }
 func (f File) Sys() interface{} {
 	return f
@@ -144,18 +143,57 @@ func (f File) Path() string {
 	return f.FPath
 }
 
+type Attribute string
+
+func (a Attribute) Description() string {
+	if name, ok := attributeNames[a]; ok {
+		return name
+	}
+	panic("unknown attribute " + a) // this can only happen due to a dev error
+}
+
+func (a Attribute) OrderId() int {
+	if id, ok := attributeOrder[a]; ok {
+		return id
+	}
+	panic("unknown attribute " + a) // this can only happen due to a dev error
+}
+
+const (
+	AttrKind         Attribute = "kind" // file or directory
+	AttrSizeBytes    Attribute = "size_bytes"
+	AttrLastModified Attribute = "last_modified"
+	AttrWithMarkings Attribute = "with_markings"
+)
+
+// attributes sort order weight
+var attributeOrder = map[Attribute]int{
+	AttrKind:         1,
+	AttrSizeBytes:    2,
+	AttrLastModified: 3,
+	AttrWithMarkings: 4,
+}
+
+var attributeNames = map[Attribute]string{
+	AttrKind:         "Kind",
+	AttrSizeBytes:    "Size",
+	AttrLastModified: "Last Modified",
+	AttrWithMarkings: "With Markings",
+}
+
 type Metadata struct {
-	CanSee             *bool      `json:"can_read,omitempty"`
-	CanCreateFile      *bool      `json:"can_create_file,omitempty"`
-	CanCreateDirectory *bool      `json:"can_create_directory,omitempty"`
-	CanRename          *bool      `json:"can_rename,omitempty"`
-	CanMove            *bool      `json:"can_move,omitempty"`
-	CanUpload          *bool      `json:"can_upload,omitempty"`
-	CanDelete          *bool      `json:"can_delete,omitempty"`
-	CanShare           *bool      `json:"can_share,omitempty"`
-	HideExtension      *bool      `json:"hide_extension,omitempty"`
-	RefreshOnCreate    *bool      `json:"refresh_on_create,omitempty"`
-	Expire             *time.Time `json:"-"`
+	CanSee             *bool             `json:"can_read,omitempty"`
+	CanCreateFile      *bool             `json:"can_create_file,omitempty"`
+	CanCreateDirectory *bool             `json:"can_create_directory,omitempty"`
+	CanRename          *bool             `json:"can_rename,omitempty"`
+	CanMove            *bool             `json:"can_move,omitempty"`
+	CanUpload          *bool             `json:"can_upload,omitempty"`
+	CanDelete          *bool             `json:"can_delete,omitempty"`
+	CanShare           *bool             `json:"can_share,omitempty"`
+	HideExtension      *bool             `json:"hide_extension,omitempty"`
+	RefreshOnCreate    *bool             `json:"refresh_on_create,omitempty"`
+	Expire             *time.Time        `json:"-"`
+	Attributes         map[Attribute]any `json:"attributes,omitempty"`
 }
 
 const PASSWORD_DUMMY = "{{PASSWORD}}"

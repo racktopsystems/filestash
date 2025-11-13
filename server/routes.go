@@ -65,7 +65,9 @@ func Build(r *mux.Router, a App) {
 	files.HandleFunc("/touch", NewMiddlewareChain(FileTouch, middlewares, a)).Methods("POST")
 	middlewares = []Middleware{ApiHeaders, SecureHeaders, SecureOrigin, WithPublicAPI, SessionStart, LoggedInOnly, PluginInjector}
 	files.HandleFunc("/search", NewMiddlewareChain(FileSearch, middlewares, a)).Methods("GET")
-	files.HandleFunc("/info", NewMiddlewareChain(GetFileAttributes, middlewares, a)).Methods("GET")
+
+	// Racktop routes
+	files.HandleFunc("/info", NewMiddlewareChain(GetObjectAttributes, middlewares, a)).Methods("GET")
 
 	// API for Shared link
 	share := r.PathPrefix(WithBase("/api/share")).Subrouter()

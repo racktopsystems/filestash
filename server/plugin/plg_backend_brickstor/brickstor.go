@@ -187,17 +187,53 @@ func (bsr BsrBackend) LoginForm() common.Form {
 	}
 }
 
-func (bsr BsrBackend) Meta(path string) common.Metadata {
-	if path == "/" {
-		return common.Metadata{
-			CanCreateFile: common.NewBool(false),
-			CanRename:     common.NewBool(false),
-			CanMove:       common.NewBool(false),
-			CanUpload:     common.NewBool(false),
-		}
-	}
-	return common.Metadata{}
+type RacktopHeadObjectOutput struct {
+	BsrMarkings []string
 }
+
+func (bsr BsrBackend) Meta(path string) common.Metadata {
+	p := bsr.path(filepath.Clean(path))
+
+	common.Log.Debug("plg_backend_brickstor::Meta begin bucket=%s path=%s", p.bucket, p.path)
+
+	if p.bucket == "" {
+		return common.Metadata{}
+	}
+	if p.path == "" {
+		// TODO: this is not a valid request
+		// ideally it should error, the UI should hide Meta option for buckets
+		p.path = "/."
+	}
+	input := &s3.HeadObjectInput{
+		Bucket: aws.String(p.bucket),
+		Key:    aws.String(p.path),
+	}
+	obj, err := bsr.client.HeadObjectWithContext(bsr.Context, input)
+	if err != nil {
+		common.Log.Debug("plg_backend_brickstor::Meta head object error=%s bucket=%s path=%s", err, p.bucket, p.path)
+		awsErr, ok := err.(awserr.Error)
+		if !ok {
+			return common.Metadata{}
+		}
+		if awsErr.Code() == "NotFound" {
+			return common.Metadata{}
+		}
+		return common.Metadata{}
+	}
+
+	attr := make(map[common.Attribute]any)
+	if obj.ContentLength != nil {
+		attr[common.AttrSizeBytes] = *obj.ContentLength
+	}
+	if obj.LastModified != nil {
+		attr[common.AttrLastModified] = obj.LastModified.Unix()
+	}
+	attr[common.AttrWithMarkings] = true
+	return common.Metadata{Attributes: attr}
+}
+
+// ListObjectsV2Output
+// HeadObjectOutput
 
 func (bsr BsrBackend) Ls(path string) (files []os.FileInfo, err error) {
 	files = make([]os.FileInfo, 0)
@@ -230,6 +266,8 @@ func (bsr BsrBackend) Ls(path string) (files []os.FileInfo, err error) {
 			Delimiter: aws.String("/"),
 		},
 		func(objs *s3.ListObjectsV2Output, lastPage bool) bool {
+			common.Log.Debug("plg_backend_brickstor::Ls bucket=%s path=%s response contents=%d prefixes=%d",
+				p.bucket, p.path, len(objs.Contents), len(objs.CommonPrefixes))
 			for i, object := range objs.Contents {
 				if i == 0 && *object.Key == p.path {
 					continue
@@ -238,16 +276,11 @@ func (bsr BsrBackend) Ls(path string) (files []os.FileInfo, err error) {
 				if object.Size != nil {
 					size = *object.Size
 				}
-				isOffline := false
-				if object.StorageClass != nil && *object.StorageClass == "GLACIER" {
-					isOffline = true
-				}
 				files = append(files, &common.File{
-					FName:   filepath.Base(*object.Key),
-					FType:   "file",
-					FTime:   object.LastModified.Unix(),
-					FSize:   size,
-					Offline: isOffline,
+					FName: filepath.Base(*object.Key),
+					FType: "file",
+					FTime: object.LastModified.Unix(),
+					FSize: size,
 				})
 			}
 			for _, object := range objs.CommonPrefixes {
@@ -263,7 +296,7 @@ func (bsr BsrBackend) Ls(path string) (files []os.FileInfo, err error) {
 			return aws.BoolValue(objs.IsTruncated)
 		},
 	)
-	common.Log.Debug("plg_backend_brickstor::Ls bucket=%s path=%s error=%v", p.bucket, p.path, err)
+	common.Log.Debug("plg_backend_brickstor::Ls bucket=%s path=%s files=%d error=%v", p.bucket, p.path, len(files), err)
 	return files, err
 }
 
@@ -320,7 +353,7 @@ func (bsr BsrBackend) Rm(path string) error {
 		return common.ErrNotFound
 	}
 	// CASE 1: remove a file
-	if strings.HasSuffix(path, "/") == false {
+	if !strings.HasSuffix(path, "/") {
 		_, err := client.DeleteObject(&s3.DeleteObjectInput{
 			Bucket: aws.String(p.bucket),
 			Key:    aws.String(p.path),
@@ -331,6 +364,7 @@ func (bsr BsrBackend) Rm(path string) error {
 	jobChan := make(chan S3Path, bsr.threadSize)
 	errChan := make(chan error, bsr.threadSize)
 	ctx, cancel := context.WithCancel(bsr.Context)
+	defer cancel()
 	var wg sync.WaitGroup
 	for i := 1; i <= bsr.threadSize; i++ {
 		wg.Add(1)
@@ -397,7 +431,7 @@ func (bsr BsrBackend) Mv(from string, to string) error {
 		return common.ErrNotImplemented
 	}
 	// CASE 2: Rename/Move a file
-	if strings.HasSuffix(from, "/") == false {
+	if !strings.HasSuffix(from, "/") {
 		input := &s3.CopyObjectInput{
 			CopySource: aws.String(fmt.Sprintf("%s/%s", f.bucket, f.path)),
 			Bucket:     aws.String(t.bucket),
@@ -417,6 +451,7 @@ func (bsr BsrBackend) Mv(from string, to string) error {
 	jobChan := make(chan []S3Path, bsr.threadSize)
 	errChan := make(chan error, bsr.threadSize)
 	ctx, cancel := context.WithCancel(bsr.Context)
+	defer cancel()
 	var wg sync.WaitGroup
 	for i := 1; i <= bsr.threadSize; i++ {
 		wg.Add(1)

@@ -1,11 +1,12 @@
 package plg_backend_local
 
 import (
-	. "github.com/mickael-kerjean/filestash/server/common"
-	"golang.org/x/crypto/bcrypt"
 	"io"
 	"os"
 	"os/user"
+
+	. "github.com/mickael-kerjean/filestash/server/common"
+	"golang.org/x/crypto/bcrypt"
 )
 
 func init() {
@@ -121,4 +122,8 @@ func (this Local) Touch(path string) error {
 		return err
 	}
 	return f.Close()
+}
+
+func (this Local) Meta(path string) Metadata {
+	return Metadata{}
 }

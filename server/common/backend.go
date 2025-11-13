@@ -74,3 +74,6 @@ func (b Nothing) LoginForm() Form {
 		},
 	}
 }
+func (b Nothing) Meta(path string) Metadata {
+	return Metadata{}
+}

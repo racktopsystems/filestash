@@ -171,3 +171,7 @@ func (this Nfs4Share) Close() {
 	this.client.Close()
 	return
 }
+
+func (this Nfs4Share) Meta(path string) Metadata {
+	return Metadata{}
+}

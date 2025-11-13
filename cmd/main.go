@@ -7,7 +7,7 @@ import (
 	"github.com/gorilla/mux"
 	_ "github.com/mattn/go-sqlite3"
 
-	"github.com/mickael-kerjean/filestash"
+	embed "github.com/mickael-kerjean/filestash"
 	"github.com/mickael-kerjean/filestash/server"
 	"github.com/mickael-kerjean/filestash/server/ctrl"
 	"github.com/mickael-kerjean/filestash/server/model"
