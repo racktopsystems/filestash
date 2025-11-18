@@ -9,6 +9,7 @@ import (
 
 	embed "github.com/mickael-kerjean/filestash"
 	"github.com/mickael-kerjean/filestash/server"
+	"github.com/mickael-kerjean/filestash/server/build"
 	"github.com/mickael-kerjean/filestash/server/ctrl"
 	"github.com/mickael-kerjean/filestash/server/model"
 	"github.com/mickael-kerjean/filestash/server/workflow"
@@ -43,6 +44,7 @@ func Run(router *mux.Router, app App) {
 	if os.Getenv("DEBUG") == "true" {
 		server.DebugRoutes(router)
 	}
+	Log.Debug("app build date: %s", build.Date)
 	var wg sync.WaitGroup
 	for _, obj := range Hooks.Get.Starter() {
 		wg.Add(1)

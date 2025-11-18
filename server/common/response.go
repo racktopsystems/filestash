@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"strings"
+
+	"github.com/mickael-kerjean/filestash/server/build"
 )
 
 const IndentSize = "    "
@@ -21,6 +23,7 @@ type APISuccessResults struct {
 }
 
 type APISuccessResultsWithMetadata struct {
+	Version  string      `json:"version"`
 	Status   string      `json:"status"`
 	Results  interface{} `json:"results"`
 	Metadata interface{} `json:"permissions,omitempty"`
@@ -92,7 +95,7 @@ func SendSuccessResultsWithMetadata(res http.ResponseWriter, data interface{}, p
 	if shouldIndentResponse(res) {
 		encoder.SetIndent("", IndentSize)
 	}
-	encoder.Encode(APISuccessResultsWithMetadata{"ok", data, p})
+	encoder.Encode(APISuccessResultsWithMetadata{build.Date, "ok", data, p})
 }
 
 func SendErrorResult(res http.ResponseWriter, err error) {
