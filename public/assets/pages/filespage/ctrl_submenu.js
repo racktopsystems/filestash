@@ -25,7 +25,7 @@ import { clearCache } from "./cache.js";
 import { getPermission, calculatePermission } from "./model_acl.js";
 import { currentPath, extractPath } from "./helper.js";
 
-import { rm as rm$, mv as mv$, info } from "./model_files.js";
+import { rm as rm$, mv as mv$ } from "./model_files.js";
 import { rm as rmVL, mv as mvVL, withVirtualLayer } from "./model_virtual_layer.js";
 
 const modalOpt = {
@@ -86,10 +86,20 @@ function componentLeft(render, { $scroll, getSelectionLength$ }) {
         ? t("New Folder", null, "NEW_FOLDER::SHORT")
         : t("New Folder")}
             </button>
+            <button data-action="current-info" title="${t("Info")}">
+                ${t("Info")}
+            </button>
         `))),
         rxjs.mergeMap(($page) => rxjs.merge(
             onClick(qs($page, `[data-action="new-file"]`)).pipe(rxjs.mapTo("NEW_FILE")),
             onClick(qs($page, `[data-action="new-folder"]`)).pipe(rxjs.mapTo("NEW_FOLDER")),
+            onClick(qs($page, `[data-action="current-info"]`)).pipe(rxjs.tap(() => {
+                componentInfo(createModal({
+                    ...modalOpt,
+                    withButtonsLeft: null,
+                    withButtonsRight: null,
+                }), { path: currentPath() });
+            })),
         )),
         rxjs.mergeMap((actionName) => getAction$().pipe(
             rxjs.first(),
@@ -173,14 +183,13 @@ function componentLeft(render, { $scroll, getSelectionLength$ }) {
                     return rm(selection);
                 }));
             })),
-            onClick(qs($page, `[data-action="info"]`)).pipe(rxjs.mergeMap(() => {
-                const path = expandSelection()[0].path;
-                return info(path).pipe(rxjs.mergeMap(() => {
-                    return rxjs.from(componentInfo(
-                        createModal(modalOpt),
-                        basename(path.replace(new RegExp("/$"), "")),
-                    ));
-                }));
+            onClick(qs($page, `[data-action="info"]`)).pipe(rxjs.tap(() => {
+                const selection = expandSelection()[0];
+                componentInfo(createModal({
+                    ...modalOpt,
+                    withButtonsLeft: null,
+                    withButtonsRight: null,
+                }), { path: selection.path });
             })),
         )),
     ));
@@ -423,6 +432,7 @@ export function init() {
         loadCSS(import.meta.url, "./ctrl_submenu.css"),
         loadCSS(import.meta.url, "./modal_share.css"),
         loadCSS(import.meta.url, "./modal_tag.css"),
+        loadCSS(import.meta.url, "./modal_info.css"),
     ]);
 }
 

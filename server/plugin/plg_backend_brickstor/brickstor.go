@@ -6,6 +6,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/hex"
+	"encoding/xml"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -16,6 +17,7 @@ import (
 	"github.com/aws/aws-sdk-go/aws/awserr"
 	"github.com/aws/aws-sdk-go/aws/credentials"
 	"github.com/aws/aws-sdk-go/aws/defaults"
+	"github.com/aws/aws-sdk-go/aws/request"
 	"github.com/aws/aws-sdk-go/aws/session"
 	"github.com/aws/aws-sdk-go/service/s3"
 	"github.com/aws/aws-sdk-go/service/s3/s3manager"
@@ -27,14 +29,12 @@ import (
 	"strings"
 )
 
-var BsrCache common.AppCache
-
 // migrate to: aws-sdk-go-v2
 
 type BsrBackend struct {
 	client     *s3.S3
+	uploader   *s3manager.Uploader
 	config     *aws.Config
-	params     map[string]string
 	Context    context.Context
 	threadSize int
 	timeout    time.Duration
@@ -59,7 +59,6 @@ func login(user, password string) (*credentials.StaticProvider, error) {
 
 func init() {
 	common.Backend.Register("brickstor", BsrBackend{})
-	BsrCache = common.NewAppCache(2, 1)
 }
 
 func (bsr BsrBackend) Init(params map[string]string, app *common.App) (common.IBackend, error) {
@@ -95,9 +94,7 @@ func (bsr BsrBackend) Init(params map[string]string, app *common.App) (common.IB
 		Credentials:                   credentials.NewChainCredentials(creds),
 		CredentialsChainVerboseErrors: aws.Bool(true),
 		S3ForcePathStyle:              aws.Bool(true),
-
-		// there is no region but aws s3 client requires a value
-		Region: aws.String("us-east-1"),
+		Region:                        aws.String("default"),
 	}
 	if endpoint != "" {
 		config.Endpoint = aws.String(endpoint)
@@ -124,16 +121,14 @@ func (bsr BsrBackend) Init(params map[string]string, app *common.App) (common.IB
 	config.HTTPClient = &http.Client{Transport: &http.Transport{
 		TLSClientConfig: t,
 	}}
-	// TODO: session can be cached to be reused
 	awsSession, err := session.NewSession(config)
 	if err != nil {
 		return nil, err
 	}
-
 	backend := &BsrBackend{
 		config:     config,
-		params:     params,
 		client:     s3.New(awsSession),
+		uploader:   s3manager.NewUploader(awsSession),
 		Context:    app.Context,
 		threadSize: threadSize,
 		timeout:    timeout,
@@ -191,6 +186,7 @@ type RacktopHeadObjectOutput struct {
 	BsrMarkings []string
 }
 
+// TODO: replace with own method which able to error ex: Head()
 func (bsr BsrBackend) Meta(path string) common.Metadata {
 	p := bsr.path(filepath.Clean(path))
 
@@ -228,24 +224,37 @@ func (bsr BsrBackend) Meta(path string) common.Metadata {
 	if obj.LastModified != nil {
 		attr[common.AttrLastModified] = obj.LastModified.Unix()
 	}
-	attr[common.AttrWithMarkings] = true
-	return common.Metadata{Attributes: attr}
+	return common.Metadata{
+		Attributes: attr,
+		Markings:   []string{"confidential"}, // FIXME: this is a mock to be removed later
+	}
 }
 
-// ListObjectsV2Output
-// HeadObjectOutput
+type ListObjectsV2Output struct {
+	s3.ListObjectsV2Output
+	Contents       []*CustomObject `type:"list" flattened:"true"`
+	CommonPrefixes []*CustomPrefix `type:"list" flattened:"true"`
+}
+
+type CustomObject struct {
+	s3.Object
+	Markings []*string `type:"list"`
+}
+
+type CustomPrefix struct {
+	s3.CommonPrefix
+	Markings []*string `type:"list"`
+}
 
 func (bsr BsrBackend) Ls(path string) (files []os.FileInfo, err error) {
 	files = make([]os.FileInfo, 0)
 	p := bsr.path(path)
-
 	common.Log.Debug("plg_backend_brickstor::Ls bucket=%s path=%s", p.bucket, p.path)
-
 	if p.bucket == "" {
 		b, err := bsr.client.ListBuckets(&s3.ListBucketsInput{})
 		if err != nil {
 			common.Log.Debug("plg_backend_brickstor::Ls buckets error=%v", err)
-			return nil, err
+			return nil, handlerAwsError(err)
 		}
 		for _, bucket := range b.Buckets {
 			files = append(files, &common.File{
@@ -256,105 +265,106 @@ func (bsr BsrBackend) Ls(path string) (files []os.FileInfo, err error) {
 		}
 		return files, nil
 	}
-	client := s3.New(bsr.createSession(p.bucket))
-	start := time.Now()
-	err = client.ListObjectsV2PagesWithContext(
-		bsr.Context,
-		&s3.ListObjectsV2Input{
-			Bucket:    aws.String(p.bucket),
-			Prefix:    aws.String(p.path),
-			Delimiter: aws.String("/"),
-		},
-		func(objs *s3.ListObjectsV2Output, lastPage bool) bool {
-			common.Log.Debug("plg_backend_brickstor::Ls bucket=%s path=%s response contents=%d prefixes=%d",
-				p.bucket, p.path, len(objs.Contents), len(objs.CommonPrefixes))
-			for i, object := range objs.Contents {
-				if i == 0 && *object.Key == p.path {
-					continue
+	req, _ := bsr.client.ListObjectsV2Request(&s3.ListObjectsV2Input{
+		Bucket:    aws.String(p.bucket),
+		Prefix:    aws.String(p.path),
+		Delimiter: aws.String("/"),
+	})
+	req.SetContext(bsr.Context)
+	req.Handlers.Unmarshal.Clear()
+	req.Handlers.Unmarshal.PushBack(func(r *request.Request) {
+		output := &ListObjectsV2Output{}
+		bodyBytes, err := io.ReadAll(r.HTTPResponse.Body)
+		if err != nil {
+			r.Error = err
+			return
+		}
+		if err := xml.Unmarshal(bodyBytes, output); err != nil {
+			r.Error = err
+			return
+		}
+		// FIXME: this is a mock to be removed later
+		for i, obj := range output.Contents {
+			if strings.HasSuffix(*obj.Key, ".pdf") {
+				output.Contents[i].Markings = []*string{
+					aws.String("confidential"),
 				}
-				var size int64 = -1
-				if object.Size != nil {
-					size = *object.Size
-				}
-				files = append(files, &common.File{
-					FName: filepath.Base(*object.Key),
-					FType: "file",
-					FTime: object.LastModified.Unix(),
-					FSize: size,
-				})
 			}
-			for _, object := range objs.CommonPrefixes {
-				files = append(files, &common.File{
-					FName: filepath.Base(*object.Prefix),
-					FType: "directory",
-					FTime: 0,
-				})
-			}
-			if bsr.timeout > 0 && time.Since(start) > bsr.timeout {
-				return false
-			}
-			return aws.BoolValue(objs.IsTruncated)
-		},
-	)
+		}
+		r.Data = output
+	})
+	err = req.Send()
+	if err != nil {
+		return nil, handlerAwsError(err)
+	}
+	res, ok := req.Data.(*ListObjectsV2Output)
+	if !ok {
+		common.Log.Debug("plg_backend_brickstor::Ls invalid response bucket=%s path=%s data=%v",
+			p.bucket, p.path, req.Data)
+		return nil, fmt.Errorf("invalid response from ListObjectsV2")
+	}
+	for i, obj := range res.Contents {
+		if i == 0 && *obj.Key == p.path {
+			continue
+		}
+		common.Log.Debug("plg_backend_brickstor::Ls object key=%s markings=%v", *obj.Key, obj.Markings)
+		var size int64 = -1
+		if obj.Size != nil {
+			size = *obj.Size
+		}
+		files = append(files, &common.File{
+			FName:        filepath.Base(*obj.Key),
+			FType:        "file",
+			FTime:        obj.LastModified.Unix(),
+			FSize:        size,
+			WithMarkings: len(obj.Markings) > 0,
+		})
+	}
+	for _, obj := range res.CommonPrefixes {
+		files = append(files, &common.File{
+			FName:        filepath.Base(*obj.Prefix),
+			FType:        "directory",
+			FTime:        0,
+			WithMarkings: len(obj.Markings) > 0,
+		})
+	}
 	common.Log.Debug("plg_backend_brickstor::Ls bucket=%s path=%s files=%d error=%v", p.bucket, p.path, len(files), err)
 	return files, err
 }
 
 func (bsr BsrBackend) Cat(path string) (io.ReadCloser, error) {
 	p := bsr.path(path)
-	client := s3.New(bsr.createSession(p.bucket))
 	input := &s3.GetObjectInput{
 		Bucket: aws.String(p.bucket),
 		Key:    aws.String(p.path),
 	}
-	obj, err := client.GetObjectWithContext(bsr.Context, input)
+	obj, err := bsr.client.GetObjectWithContext(bsr.Context, input)
 	if err != nil {
-		awsErr, ok := err.(awserr.Error)
-		if !ok {
-			return nil, err
-		}
-		if awsErr.Code() == "InvalidRequest" && strings.Contains(awsErr.Message(), "encryption") {
-			input.SSECustomerAlgorithm = nil
-			input.SSECustomerKey = nil
-			obj, err = client.GetObject(input)
-			return obj.Body, err
-		} else if awsErr.Code() == "InvalidArgument" && strings.Contains(awsErr.Message(), "secret key was invalid") {
-			return nil, common.NewError("bsr file is encrypted file, you need the correct key!", 400)
-		} else if awsErr.Code() == "AccessDenied" {
-			return nil, common.ErrNotAllowed
-		} else if awsErr.Code() == "InvalidObjectState" {
-			return nil, common.ErrNotReachable
-		}
-		return nil, err
+		return nil, handlerAwsError(err)
 	}
 	return obj.Body, nil
 }
 
 func (bsr BsrBackend) Mkdir(path string) error {
 	p := bsr.path(path)
-	client := s3.New(bsr.createSession(p.bucket))
-	if p.path == "" {
-		_, err := client.CreateBucket(&s3.CreateBucketInput{
-			Bucket: aws.String(path),
-		})
-		return err
+	if p.bucket == "" || p.path == "" {
+		return common.ErrNotSupported
 	}
-	_, err := client.PutObject(&s3.PutObjectInput{
+	_, err := bsr.client.PutObject(&s3.PutObjectInput{
 		Bucket: aws.String(p.bucket),
 		Key:    aws.String(p.path),
 	})
-	return err
+	return handlerAwsError(err)
 }
 
 func (bsr BsrBackend) Rm(path string) error {
 	p := bsr.path(path)
-	client := s3.New(bsr.createSession(p.bucket))
 	if p.bucket == "" {
 		return common.ErrNotFound
 	}
 	// CASE 1: remove a file
 	if !strings.HasSuffix(path, "/") {
-		_, err := client.DeleteObject(&s3.DeleteObjectInput{
+		_, err := bsr.client.DeleteObject(&s3.DeleteObjectInput{
 			Bucket: aws.String(p.bucket),
 			Key:    aws.String(p.path),
 		})
@@ -373,7 +383,7 @@ func (bsr BsrBackend) Rm(path string) error {
 				if ctx.Err() != nil {
 					continue
 				}
-				if _, err := client.DeleteObject(&s3.DeleteObjectInput{
+				if _, err := bsr.client.DeleteObject(&s3.DeleteObjectInput{
 					Bucket: aws.String(spath.bucket),
 					Key:    aws.String(spath.path),
 				}); err != nil {
@@ -384,7 +394,7 @@ func (bsr BsrBackend) Rm(path string) error {
 			wg.Done()
 		}()
 	}
-	err := client.ListObjectsV2PagesWithContext(
+	err := bsr.client.ListObjectsV2PagesWithContext(
 		bsr.Context,
 		&s3.ListObjectsV2Input{
 			Bucket: aws.String(p.bucket),
@@ -404,18 +414,15 @@ func (bsr BsrBackend) Rm(path string) error {
 	wg.Wait()
 	close(errChan)
 	if err != nil {
-		return err
+		return handlerAwsError(err)
 	}
 	for err := range errChan {
-		return err
+		return handlerAwsError(err)
 	}
 	if p.path == "" {
-		_, err := client.DeleteBucket(&s3.DeleteBucketInput{
-			Bucket: aws.String(p.bucket),
-		})
-		return err
+		return common.ErrNotSupported
 	}
-	return err
+	return nil
 }
 
 func (bsr BsrBackend) Mv(from string, to string) error {
@@ -424,11 +431,10 @@ func (bsr BsrBackend) Mv(from string, to string) error {
 	}
 	f := bsr.path(from)
 	t := bsr.path(to)
-	client := s3.New(bsr.createSession(f.bucket))
 
 	// CASE 1: Rename a bucket
 	if f.path == "" {
-		return common.ErrNotImplemented
+		return common.ErrNotSupported
 	}
 	// CASE 2: Rename/Move a file
 	if !strings.HasSuffix(from, "/") {
@@ -437,11 +443,11 @@ func (bsr BsrBackend) Mv(from string, to string) error {
 			Bucket:     aws.String(t.bucket),
 			Key:        aws.String(t.path),
 		}
-		_, err := client.CopyObject(input)
+		_, err := bsr.client.CopyObject(input)
 		if err != nil {
 			return err
 		}
-		_, err = client.DeleteObject(&s3.DeleteObjectInput{
+		_, err = bsr.client.DeleteObject(&s3.DeleteObjectInput{
 			Bucket: aws.String(f.bucket),
 			Key:    aws.String(f.path),
 		})
@@ -465,13 +471,13 @@ func (bsr BsrBackend) Mv(from string, to string) error {
 					Bucket:     aws.String(spath[1].bucket),
 					Key:        aws.String(spath[1].path),
 				}
-				_, err := client.CopyObject(input)
+				_, err := bsr.client.CopyObject(input)
 				if err != nil {
 					cancel()
 					errChan <- err
 					continue
 				}
-				_, err = client.DeleteObject(&s3.DeleteObjectInput{
+				_, err = bsr.client.DeleteObject(&s3.DeleteObjectInput{
 					Bucket: aws.String(spath[0].bucket),
 					Key:    aws.String(spath[0].path),
 				})
@@ -484,7 +490,7 @@ func (bsr BsrBackend) Mv(from string, to string) error {
 			wg.Done()
 		}()
 	}
-	err := client.ListObjectsV2PagesWithContext(
+	err := bsr.client.ListObjectsV2PagesWithContext(
 		bsr.Context,
 		&s3.ListObjectsV2Input{
 			Bucket: aws.String(f.bucket),
@@ -507,20 +513,16 @@ func (bsr BsrBackend) Mv(from string, to string) error {
 	wg.Wait()
 	close(errChan)
 	if err != nil {
-		return err
+		return handlerAwsError(err)
 	}
 	for err := range errChan {
-		return err
+		return handlerAwsError(err)
 	}
 	return nil
 }
 
 func (bsr BsrBackend) Touch(path string) error {
 	p := bsr.path(path)
-	client := s3.New(bsr.createSession(p.bucket))
-	if p.bucket == "" {
-		return common.ErrNotValid
-	}
 	input := &s3.PutObjectInput{
 		Body:          strings.NewReader(""),
 		ContentLength: aws.Int64(0),
@@ -528,8 +530,8 @@ func (bsr BsrBackend) Touch(path string) error {
 		Key:           aws.String(p.path),
 		ContentType:   aws.String(common.GetMimeType(path)),
 	}
-	_, err := client.PutObject(input)
-	return err
+	_, err := bsr.client.PutObject(input)
+	return handlerAwsError(err)
 }
 
 func (bsr BsrBackend) Save(path string, file io.Reader) error {
@@ -537,37 +539,14 @@ func (bsr BsrBackend) Save(path string, file io.Reader) error {
 	if p.bucket == "" {
 		return common.ErrNotValid
 	}
-	uploader := s3manager.NewUploader(bsr.createSession(p.bucket))
 	input := s3manager.UploadInput{
 		Body:        file,
 		Bucket:      aws.String(p.bucket),
 		Key:         aws.String(p.path),
 		ContentType: aws.String(common.GetMimeType(path)),
 	}
-	_, err := uploader.Upload(&input)
-	return err
-}
-
-func (bsr BsrBackend) createSession(bucket string) *session.Session {
-	// if bsr.params["region"] == "" {
-	// 	newParams := map[string]string{"bucket": bucket}
-	// 	for k, v := range bsr.params {
-	// 		newParams[k] = v
-	// 	}
-	// 	if c := BsrCache.Get(newParams); c == nil {
-	// 		res, err := bsr.client.GetBucketLocation(&s3.GetBucketLocationInput{
-	// 			Bucket: aws.String(bucket),
-	// 		})
-	// 		if err == nil && res.LocationConstraint != nil {
-	// 			bsr.config.Region = res.LocationConstraint
-	// 		}
-	// 		BsrCache.Set(newParams, bsr.config.Region)
-	// 	} else {
-	// 		bsr.config.Region = c.(*string)
-	// 	}
-	// }
-	sess := session.New(bsr.config)
-	return sess
+	_, err := bsr.uploader.Upload(&input)
+	return handlerAwsError(err)
 }
 
 type S3Path struct {
@@ -589,4 +568,22 @@ func (s BsrBackend) path(p string) S3Path {
 		bucket,
 		path,
 	}
+}
+
+func handlerAwsError(err error) error {
+	if err == nil {
+		return nil
+	}
+	awsErr, ok := err.(awserr.Error)
+	if ok {
+		switch awsErr.Code() {
+		case "AccessDenied":
+			return common.ErrNotAllowed
+		case "InvalidObjectState":
+			return common.ErrNotReachable
+		case "NotFound":
+			return common.ErrNotFound
+		}
+	}
+	return err
 }

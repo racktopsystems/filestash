@@ -104,13 +104,13 @@ type WorkflowSpecs struct {
 }
 
 type File struct {
-	FName      string         `json:"name"`
-	FType      string         `json:"type"`
-	FTime      int64          `json:"time"`
-	FSize      int64          `json:"size"`
-	FPath      string         `json:"path,omitempty"`
-	Offline    bool           `json:"offline,omitempty"`
-	Attributes map[string]any `json:"attributes,omitempty"`
+	FName        string `json:"name"`
+	FType        string `json:"type"`
+	FTime        int64  `json:"time"`
+	FSize        int64  `json:"size"`
+	FPath        string `json:"path,omitempty"`
+	Offline      bool   `json:"offline,omitempty"`
+	WithMarkings bool   `json:"with_markings,omitempty"`
 }
 
 func (f File) Name() string {
@@ -163,7 +163,6 @@ const (
 	AttrKind         Attribute = "kind" // file or directory
 	AttrSizeBytes    Attribute = "size_bytes"
 	AttrLastModified Attribute = "last_modified"
-	AttrWithMarkings Attribute = "with_markings"
 )
 
 // attributes sort order weight
@@ -171,14 +170,12 @@ var attributeOrder = map[Attribute]int{
 	AttrKind:         1,
 	AttrSizeBytes:    2,
 	AttrLastModified: 3,
-	AttrWithMarkings: 4,
 }
 
 var attributeNames = map[Attribute]string{
 	AttrKind:         "Kind",
 	AttrSizeBytes:    "Size",
 	AttrLastModified: "Last Modified",
-	AttrWithMarkings: "With Markings",
 }
 
 type Metadata struct {
@@ -194,6 +191,7 @@ type Metadata struct {
 	RefreshOnCreate    *bool             `json:"refresh_on_create,omitempty"`
 	Expire             *time.Time        `json:"-"`
 	Attributes         map[Attribute]any `json:"attributes,omitempty"`
+	Markings           []string          `json:"markings,omitempty"`
 }
 
 const PASSWORD_DUMMY = "{{PASSWORD}}"

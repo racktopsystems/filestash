@@ -72,6 +72,7 @@ export function createThing({
     search = "",
     n = 0,
     permissions = {},
+    with_markings = false,
 }) {
     const [, ext] = formatFile(name);
     const mime = TYPES.MIME[ext.toLowerCase()];
@@ -85,6 +86,7 @@ export function createThing({
     const $extension = $thing.children[2].firstElementChild; // = qs($thing, ".info_extension > span");
     const $label = $thing.children[3].firstElementChild.firstElementChild; // = qs($thing, ".component_filename .file-details > span");
     const $time = $thing.children[4]; // = qs($thing, ".component_datetime");
+    const markedSymbol = with_markings ? "🔒" : "";
 
     $link.setAttribute("href", link);
     if (location.search) $link.setAttribute("href", forwardURLParams(link, ["share", "canary"]));
@@ -95,7 +97,7 @@ export function createThing({
     $time.textContent = formatTime(time);
     $img.setAttribute("src", (type === "file" ? IMAGE.FILE : IMAGE.FOLDER));
     $img.setAttribute("alt", type);
-    $label.textContent = name;
+    $label.textContent = markedSymbol + " " + name;
 
     if (type === "file") {
         $extension.textContent = ext;

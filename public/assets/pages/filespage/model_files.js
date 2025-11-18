@@ -77,6 +77,11 @@ export const mv = (from, to) => ajax({
     handleError,
 );
 
+/**
+ * Get object info
+ * @param {string} path file or directory path
+ * @returns {import("../../lib/ajax.js").AjaxResponseObservable<{attributes: string[]}>} an observable emitting the file info
+ */
 export const info = (path) => {
     // const infoFromCache = (path) => rxjs.from(fscache().get(path));
     return ajax({
@@ -86,11 +91,6 @@ export const info = (path) => {
     }).pipe(
         handleError,
         rxjs.map(({ responseJSON }) => responseJSON),
-        rxjs.tap((data) => {
-            console.log("INFO", path, data);
-            // fscache().store(path, { files, permissions });
-            // hooks.ls.emit({ path, files, permissions });
-        }),
     );
 };
 

@@ -22,12 +22,12 @@ import (
 )
 
 type FileInfo struct {
-	Name       string         `json:"name"`
-	Type       string         `json:"type"`
-	Size       int64          `json:"size"`
-	Time       int64          `json:"time"`
-	Offline    bool           `json:"offline,omitempty"`
-	Attributes map[string]any `json:"attributes,omitempty"`
+	Name         string `json:"name"`
+	Type         string `json:"type"`
+	Size         int64  `json:"size"`
+	Time         int64  `json:"time"`
+	Offline      bool   `json:"offline,omitempty"`
+	WithMarkings bool   `json:"with_markings,omitempty"`
 }
 
 var (
@@ -89,10 +89,11 @@ func FileLs(ctx *App, res http.ResponseWriter, req *http.Request) {
 		SendErrorResult(res, err)
 		return
 	}
+	Log.Debug("ls::path begin %s", path)
 	var perms Metadata = Metadata{}
-	if obj, ok := ctx.Backend.(interface{ Meta(path string) Metadata }); ok {
-		perms = obj.Meta(path)
-	}
+	// if obj, ok := ctx.Backend.(interface{ Meta(path string) Metadata }); ok {
+	// 	perms = obj.Meta(path)
+	// }
 	for _, auth := range Hooks.Get.AuthorisationMiddleware() {
 		if err = auth.Ls(ctx, path); err != nil {
 			Log.Info("ls::auth '%s'", err.Error())
@@ -166,9 +167,15 @@ func FileLs(ctx *App, res http.ResponseWriter, req *http.Request) {
 		}
 		if f, ok := entries[i].Sys().(File); ok {
 			files[i].Offline = f.Offline
-			files[i].Attributes = f.Attributes
+			files[i].WithMarkings = f.WithMarkings
 		}
 	}
+
+	// FIXME: testing remove later
+	for _, f := range files {
+		Log.Debug("ls::path file %+v", f)
+	}
+	Log.Debug("ls::path file attributes %v", perms)
 
 	etagValue := base64.StdEncoding.EncodeToString(etagger.Sum(nil))
 	res.Header().Set("Etag", etagValue)
@@ -1090,12 +1097,9 @@ func GetObjectAttributes(ctx *App, res http.ResponseWriter, req *http.Request) {
 		sort.Sort(attr)
 	}
 
-	// TODO: get markings from backend
-	markings := make([]string, 0)
-
 	SendSuccessResults(res, ObjectInfoResponse{
 		Attributes: attr,
-		Markings:   markings,
+		Markings:   meta.Markings,
 	})
 }
 

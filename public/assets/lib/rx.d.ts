@@ -1,7 +1,7 @@
 import type { Observer, Observable as coreObservable } from "rx-core";
 
 import {
-    fromEvent, startWith, Observable,
+    fromEvent, startWith, Observable as rxObservable,
     catchError, tap, first, of, pairwise,
     map, mapTo, filter, mergeMap, EMPTY, empty,
     switchMapTo, switchMap,
@@ -12,12 +12,10 @@ import {
     zip, animationFrames, retry, forkJoin, skip, takeUntil, timer,
 } from "./vendor/rxjs/rxjs.min.js";
 
-import * as rxajax from "./vendor/rxjs/rxjs-ajax.min.js";
-
 declare const rxjs: {
     of: typeof of,
     from: typeof from,
-    Observable: typeof Observable,
+    Observable: typeof rxObservable,
     BehaviorSubject: typeof BehaviorSubject,
     ReplaySubject: typeof ReplaySubject,
     Subject: typeof Subject,
@@ -64,7 +62,7 @@ declare const rxjs: {
 
 export default rxjs;
 
-export function ajax(opts: object);
+export { ajax } from "./vendor/rxjs/rxjs-ajax.min.js";
 
 export function effect(obs: Observer<any>): void;
 

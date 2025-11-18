@@ -1,0 +1,35 @@
+div.component_info {
+    font-size: 0.95rem;
+}
+div.component_info span {
+    font-size: 1rem;
+}
+div.component_info table tbody tr th {
+    text-align: left;
+}
+div.component_info table tbody tr td {
+    text-align: left;
+}
+div.component_info table {
+    margin: 0.7em 0;
+    width: 100%;
+}
+div.component_info .component_markings {
+    display: flex;
+    gap: 0.25em;
+    flex-wrap: wrap;
+}
+div.component_info .component_markings .marking {
+    display: flex;
+    padding: 0.25em 0.5em;
+    border-radius: 5px;
+    border: solid 1px #ff6200;
+    color: #f2f2f2;
+    background: #d94b00;
+    font-size: 0.85rem;
+    text-transform: uppercase;
+}
+div.component_info .component_markings .marking:hover {
+    background: var(--dark);
+    border: solid 1px var(--dark);
+}
