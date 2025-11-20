@@ -136,6 +136,41 @@ func (bsr BsrBackend) Init(params map[string]string, app *common.App) (common.IB
 	return backend, nil
 }
 
+// type AssumeRoleWithLDAPIdentityInput struct {
+// 	_               struct{} `type:"structure"`
+// 	Username        *string  `type:"string" required:"true"`
+// 	Password        *string  `type:"string" required:"true"`
+// 	DurationSeconds *int64   `type:"integer"`
+// }
+
+// type AssumeRoleWithLDAPIdentityOutput struct {
+// 	_           struct{}         `type:"structure"`
+// 	Credentials *sts.Credentials `type:"structure"`
+// }
+
+// func (bsr BsrBackend) stsAssumeRoleWithLDAP(user, password string) (*credentials.StaticProvider, error) {
+// 	op := &request.Operation{
+// 		Name:       "AssumeRoleWithLDAPIdentity",
+// 		HTTPMethod: "POST",
+// 		HTTPPath:   "/",
+// 	}
+// 	in := &AssumeRoleWithLDAPIdentityInput{
+// 		Username: aws.String(user),
+// 		Password: aws.String(password),
+// 	}
+// 	out := &AssumeRoleWithLDAPIdentityOutput{}
+// 	req := bsr.client.NewRequest(op, in, out)
+// 	err := req.Send()
+// 	if err != nil {
+// 		return nil, handlerAwsError(err)
+// 	}
+// 	return &credentials.StaticProvider{Value: credentials.Value{
+// 		AccessKeyID:     *out.Credentials.AccessKeyId,
+// 		SecretAccessKey: *out.Credentials.SecretAccessKey,
+// 		ProviderName:    "BrickStor LDAP?",
+// 	}}, nil
+// }
+
 func (bsr BsrBackend) LoginForm() common.Form {
 	return common.Form{
 		Elmnts: []common.FormElement{
@@ -332,6 +367,8 @@ func (bsr BsrBackend) Ls(path string) (files []os.FileInfo, err error) {
 	return files, err
 }
 
+// TODO: we can send markings metadata using custom reader
+// to allow UI to show on the file preview page banner like "confidential"
 func (bsr BsrBackend) Cat(path string) (io.ReadCloser, error) {
 	p := bsr.path(path)
 	input := &s3.GetObjectInput{
