@@ -133,38 +133,47 @@ func (bsr BsrBackend) Init(params map[string]string, app *common.App) (common.IB
 	return backend, nil
 }
 
-// type AssumeRoleWithLDAPIdentityInput struct {
-// 	_               struct{} `type:"structure"`
-// 	Username        *string  `type:"string" required:"true"`
-// 	Password        *string  `type:"string" required:"true"`
-// 	DurationSeconds *int64   `type:"integer"`
-// }
-
 // type AssumeRoleWithLDAPIdentityOutput struct {
-// 	_           struct{}         `type:"structure"`
-// 	Credentials *sts.Credentials `type:"structure"`
+// 	_           struct{}              `type:"structure"`
+// 	Credentials *ststypes.Credentials `type:"structure"`
 // }
 
-// func (bsr BsrBackend) stsAssumeRoleWithLDAP(user, password string) (*credentials.StaticProvider, error) {
-// 	op := &request.Operation{
-// 		Name:       "AssumeRoleWithLDAPIdentity",
-// 		HTTPMethod: "POST",
-// 		HTTPPath:   "/",
+// func (bsr BsrBackend) stsAssumeRoleWithLDAP(ctx context.Context, user, pass string) (*credentials.StaticCredentialsProvider, error) {
+// 	ops := bsr.client.Options()
+// 	if ops.BaseEndpoint == nil {
+// 		return nil, fmt.Errorf("base endpoint is required")
 // 	}
-// 	in := &AssumeRoleWithLDAPIdentityInput{
-// 		Username: aws.String(user),
-// 		Password: aws.String(password),
-// 	}
-// 	out := &AssumeRoleWithLDAPIdentityOutput{}
-// 	req := bsr.client.NewRequest(op, in, out)
-// 	err := req.Send()
+// 	qry := make(url.Values)
+// 	qry.Add("Action", "AssumeRoleWithLDAPIdentity")
+// 	qry.Add("Username", user)
+// 	qry.Add("Password", pass)
+// 	u, _ := url.JoinPath(*ops.BaseEndpoint, "/?"+qry.Encode())
+// 	req, err := http.NewRequest(http.MethodPost, u, nil)
 // 	if err != nil {
-// 		return nil, handlerAwsError(err)
+// 		return nil, err
 // 	}
-// 	return &credentials.StaticProvider{Value: credentials.Value{
+// 	res, err := ops.HTTPClient.Do(req)
+// 	if err != nil {
+// 		return nil, err
+// 	}
+// 	if res.StatusCode != http.StatusOK {
+// 		return nil, fmt.Errorf("login failed: %s", res.Status)
+// 	}
+// 	defer res.Body.Close()
+// 	body, err := io.ReadAll(res.Body)
+// 	if err != nil {
+// 		return nil, err
+// 	}
+// 	var out AssumeRoleWithLDAPIdentityOutput
+// 	err = xml.Unmarshal(body, &out)
+// 	if err != nil {
+// 		return nil, err
+// 	}
+// 	return &credentials.StaticCredentialsProvider{Value: aws.Credentials{
 // 		AccessKeyID:     *out.Credentials.AccessKeyId,
 // 		SecretAccessKey: *out.Credentials.SecretAccessKey,
-// 		ProviderName:    "BrickStor LDAP?",
+// 		CanExpire:       true,
+// 		Expires:         *out.Credentials.Expiration,
 // 	}}, nil
 // }
 
